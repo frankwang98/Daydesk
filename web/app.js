@@ -29,7 +29,7 @@ function reopen(data, today, day, category) {
   if (day && day <= today) core.call(26, 0, day);
 }
 function setControls(disabled) {
-  $("workspace").querySelectorAll("button, input, select").forEach(el => {
+  document.querySelectorAll("#workspace button, #workspace input, #workspace select, #actions-menu button, #actions-menu input").forEach(el => {
     if (el.id === "day-input" || el.id === "import-file" || el.id === "task-input" || el.type === "checkbox" || el.matches("button,select")) {
       el.disabled = disabled;
     }
@@ -39,7 +39,7 @@ function setControls(disabled) {
 }
 function updateControlState() {
   $("undo").disabled = core.call(19) !== "1";
-  $("next-day").disabled = checkedDate() >= core.call(20);
+  $("today-button").hidden = checkedDate() === core.call(20);
   $("day-input").max = core.call(20);
 }
 // Rust computes every mutation and exports the portable board format. IndexedDB
@@ -81,12 +81,12 @@ async function ensureToday() {
 }
 function render({resetNote = false} = {}) {
   $("today-date").textContent = new Intl.DateTimeFormat("zh-CN", {dateStyle:"full"}).format(new Date(core.call(20)+"T12:00:00"));
-  $("metrics").textContent = core.call(17);
-  $("tabs").querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed",String(Number(b.dataset.view)===view)));
+  $("metrics").textContent = core.call(17).split(" · ")[0];
+  $("view-select").value = String(view);
   const list = $("task-list"); list.replaceChildren();
   const count = Number(core.call(5));
   $("empty").hidden = count !== 0;
-  $("empty").textContent = view === 3 ? "这里会显示已完成的任务。" : "还没有任务，先写下一件重要的事。";
+  $("empty").textContent = view === 3 ? "还没有已完成任务。" : view === 0 ? "今天还没有待办。" : "还没有待办。";
   for (let i = 0; i < count; i++) {
     const row = core.call(6, i), done = row[0] === "+", focus = row[1] === "*", scope = Number(row[2]), title = core.call(21,i);
     const li = document.createElement("li");
@@ -98,26 +98,28 @@ function render({resetNote = false} = {}) {
     const span = document.createElement("span");
     span.textContent = row.slice(3);
     main.append(check,span); li.append(main);
-    const controls = document.createElement("div"); controls.className = "controls";
+    const menu = document.createElement("details"); menu.className = "menu task-menu";
+    const menuButton = document.createElement("summary"); menuButton.textContent = "···"; menuButton.setAttribute("aria-label","任务操作 "+title); menuButton.title = "任务操作";
+    const controls = document.createElement("div"); controls.className = "menu-content";
     if (!done && scope === 0) {
       const star = document.createElement("button"); star.type = "button"; star.className = "star";
       star.textContent = focus ? "★" : "☆"; star.setAttribute("aria-label",(focus?"取消重点 ":"设为重点 ")+title);
       star.setAttribute("aria-pressed",String(focus)); star.onclick = () => run(() => command(9,i));
-      controls.append(star);
+      li.append(star);
     }
     const move = document.createElement("select"); move.setAttribute("aria-label","移动 "+title);
     for (const [n,label] of ["今天","本周","以后"].entries()) {
       const option = document.createElement("option"); option.value=String(n); option.textContent=label; move.append(option);
     }
-    move.value=String(scope); move.onchange=()=>run(()=>command(10,i,move.value));
+    move.value=String(scope); move.onchange=()=>{menu.open=false;run(()=>command(10,i,move.value));};
     controls.append(move);
     const edit = document.createElement("button"); edit.type="button"; edit.textContent="编辑";
     edit.setAttribute("aria-label","编辑 "+title);
-    edit.onclick=()=>editTask(i,title);
+    edit.onclick=()=>{menu.open=false;editTask(i,title);};
     const del = document.createElement("button"); del.type="button"; del.textContent="删除";
     del.setAttribute("aria-label","删除 "+title);
-    del.onclick=()=>{if(confirm("删除这个任务？可撤销最近一次删除。")) run(()=>command(3,i));};
-    controls.append(edit,del); li.append(controls); list.append(li);
+    del.onclick=()=>{menu.open=false;if(confirm("删除这个任务？可撤销最近一次删除。")) run(()=>command(3,i));};
+    controls.append(edit,del); menu.append(menuButton,controls); li.append(menu); list.append(li);
   }
   $("day-input").value = checkedDate();
   if (resetNote) note.value = core.call(18);
@@ -172,12 +174,10 @@ $("add-form").addEventListener("submit",async e=>{
   const ok=await run(()=>command(1,0,value));
   if(ok){input.value=""; input.focus();}
 });
-$("tabs").querySelectorAll("[data-view]").forEach(b=>b.onclick=()=>run(async()=>{
-  const next=Number(b.dataset.view); await command(8,next); view=next;
-}));
+$("view-select").onchange=()=>run(async()=>{
+  const next=Number($("view-select").value); await command(8,next); view=next;
+});
 $("undo").onclick=()=>run(()=>command(11));
-$("previous-day").onclick=()=>run(()=>command(12,0),{resetNote:true});
-$("next-day").onclick=()=>run(()=>command(12,2),{resetNote:true});
 $("today-button").onclick=()=>run(()=>command(12,1),{resetNote:true});
 $("day-input").onchange=()=>{const value=$("day-input").value; if(value)run(()=>command(26,0,value),{resetNote:true});};
 $("copy-report").onclick=()=>run(async()=>{
@@ -224,15 +224,23 @@ async function start() {
     core.call(7,0,dateNow());
     const current=core.call(24);
     if(current!==snapshot){await writeBoard(db,snapshot,current);snapshot=current;rawBackup=current;}
-    ready=true; $("workspace").hidden=false; render({resetNote:true}); message("本地保存 · 日期和任务无需联网处理");
+    ready=true; $("workspace").hidden=false; render({resetNote:true}); setControls(false); message("");
     if("serviceWorker" in navigator){
       navigator.serviceWorker.register("./sw.js").then(()=>navigator.serviceWorker.ready).then(()=>{
-        $("offline").textContent="● 离线可用";
-      }).catch(()=>{$("offline").textContent="本地工作台";});
+        $("offline").textContent="本地保存 · 离线可用";
+      }).catch(()=>{$("offline").textContent="本地保存";});
     }
   } catch(err) {
     ready=false; $("fatal").hidden=false; $("fatal-text").textContent="无法打开工作台："+(err?.message||String(err))+"。原始数据不会被覆盖。";
     $("export-raw").hidden=!rawBackup; message("启动失败",true);
   }
 }
+document.addEventListener("click", event => {
+  document.querySelectorAll("details.menu[open]").forEach(menu => {
+    if (!menu.contains(event.target) || (menu.id === "actions-menu" && event.target.closest("button,a"))) menu.open=false;
+  });
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") document.querySelectorAll("details.menu[open]").forEach(menu => menu.open=false);
+});
 start();
