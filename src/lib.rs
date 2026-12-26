@@ -2,6 +2,9 @@ use std::{
     cell::RefCell,
     collections::BTreeMap,
     ffi::{c_char, CStr, CString},
+};
+#[cfg(not(target_arch = "wasm32"))]
+use std::{
     fs::{self, File, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
@@ -293,11 +296,13 @@ impl Board {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn side(path: &Path, suffix: &str) -> PathBuf {
     let mut p = path.as_os_str().to_os_string();
     p.push(suffix);
     p.into()
 }
+#[cfg(not(target_arch = "wasm32"))]
 fn atomic_write(path: &Path, data: &str) -> io::Result<()> {
     let tmp = side(path, ".tmp");
     let mut options = OpenOptions::new();
@@ -320,7 +325,9 @@ fn atomic_write(path: &Path, data: &str) -> io::Result<()> {
 }
 
 struct Store {
+    #[cfg(not(target_arch = "wasm32"))]
     path: PathBuf,
+    #[cfg(not(target_arch = "wasm32"))]
     _lock: File,
     board: Board,
     today: String,
@@ -328,6 +335,7 @@ struct Store {
     view: u8,
 }
 impl Store {
+    #[cfg(not(target_arch = "wasm32"))]
     fn open(path: PathBuf) -> Result<Self, String> {
         let lock = OpenOptions::new()
             .read(true)
@@ -360,10 +368,25 @@ impl Store {
             view: TODAY,
         })
     }
+    #[cfg(target_arch = "wasm32")]
+    fn open_web(data: &str) -> Result<Self, String> {
+        let board = if data.is_empty() {
+            Board::default()
+        } else {
+            Board::decode(data).ok_or("数据格式无效；原数据未改动")?
+        };
+        Ok(Self {
+            board,
+            today: String::new(),
+            day: String::new(),
+            view: TODAY,
+        })
+    }
     fn commit(&mut self, next: Board) -> Result<(), String> {
         if self.board == next {
             return Ok(());
         }
+        #[cfg(not(target_arch = "wasm32"))]
         let result = (|| -> io::Result<()> {
             // The existing on-disk state remains untouched if backup or replacement fails.
             match fs::read_to_string(&self.path) {
@@ -373,6 +396,7 @@ impl Store {
             }
             atomic_write(&self.path, &next.encode())
         })();
+        #[cfg(not(target_arch = "wasm32"))]
         result.map_err(|e| format!("保存失败：{e}"))?;
         self.board = next;
         Ok(())
@@ -455,11 +479,13 @@ impl Store {
             }
             13 => return Ok(self.day.clone()),
             14 => return Ok(self.board.report(&self.day, &self.today)),
+            #[cfg(not(target_arch = "wasm32"))]
             15 => {
                 atomic_write(&side(&self.path, ".manual.bak"), &self.board.encode())
                     .map_err(|e| format!("备份失败：{e}"))?;
                 return Ok("已创建本地备份".into());
             }
+            #[cfg(not(target_arch = "wasm32"))]
             16 => {
                 let data = fs::read_to_string(side(&self.path, ".manual.bak"))
                     .map_err(|e| format!("无法读取手动备份：{e}"))?;
@@ -488,6 +514,29 @@ impl Store {
             18 => return Ok(self.current_note()),
             19 => return Ok(if self.board.undo.is_some() { "1" } else { "0" }.into()),
             20 => return Ok(self.today.clone()),
+            #[cfg(target_arch = "wasm32")]
+            24 => return Ok(self.board.encode()),
+            #[cfg(target_arch = "wasm32")]
+            25 => {
+                let mut next = Board::decode(value).ok_or("备份格式无效")?;
+                if let Some(note) = next.notes.remove(LEGACY) {
+                    let entry = next.notes.entry(self.today.clone()).or_default();
+                    if !entry.is_empty() {
+                        entry.push_str("\n\n");
+                    }
+                    entry.push_str(&note);
+                }
+                self.commit(next)?;
+                return Ok(self.current_note());
+            }
+            #[cfg(target_arch = "wasm32")]
+            26 => {
+                if date_parts(value).is_none() || value > self.today.as_str() {
+                    return Err("日期无效".into());
+                }
+                self.day = value.into();
+                return Ok(self.current_note());
+            }
             21 => {
                 let t = &self.board.tasks[*indices.get(index).ok_or("任务不存在")?];
                 return Ok(t.title.clone());
@@ -593,7 +642,11 @@ fn dispatch(action: i32, index: usize, value: &str) -> Result<String, String> {
             if slot.is_some() {
                 return Err("工作台已加载".into());
             }
-            *slot = Some(Store::open(value.into())?);
+            #[cfg(not(target_arch = "wasm32"))]
+            let store = Store::open(value.into())?;
+            #[cfg(target_arch = "wasm32")]
+            let store = Store::open_web(value)?;
+            *slot = Some(store);
             return Ok(String::new());
         }
         if action == 23 {
@@ -627,7 +680,23 @@ unsafe extern "C" fn desk(action: i32, index: usize, value: *const c_char) -> *c
     })
 }
 
-#[cfg(test)]
+// The browser passes UTF-8 input in owned WASM memory and copies the C ABI
+// result before its next call. IndexedDB is the browser's persistence adapter.
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn desk_alloc(len: usize) -> *mut u8 {
+    Box::into_raw(vec![0u8; len].into_boxed_slice()) as *mut u8
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub unsafe extern "C" fn desk_free(ptr: *mut u8, len: usize) {
+    if !ptr.is_null() {
+        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)));
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
