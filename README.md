@@ -13,6 +13,25 @@ Windows、Linux、macOS 使用原生界面，共用零第三方 crate 的 Rust �
 
 工作记录适合短文本，不是富文本编辑器。没有自动同步、AI 处理、邮箱或服务器；不要把公司涉密数据复制到外部服务。
 
+## Daydesk Web · v0.3
+
+[打开浏览器版](https://frankwang98.github.io/Daydesk/)（GitHub Pages，若配置了个人域名会自动跳转）。
+
+浏览器版使用同一 Rust 任务与日志核心，编译为 WebAssembly。大屏双栏、手机自适应，支持今日/本周/以后/已完成、设重点、撤销删除、按日期记录和复制/下载 Markdown 总结。支持 PWA 添加至手机主屏幕，在首次完整加载后可以离线打开。不需要账户、后端或云同步。
+
+数据通过 IndexedDB 保存于当前浏览器，自动保留修改前的上一版本；多个标签页不会静默覆盖彼此的数据。可导出或导入 Daydesk/2 文本备份，与桌面数据格式兼容；导入会替换当前数据。浏览器与桌面数据不会自动同步，清理站点数据可能清除记录，请定期导出。Pages 是公开托管站点，同源站点不是隐私隔离边界，不应在此记录公司涉密内容。
+
+开发与验证：
+
+```sh
+rustup target add wasm32-unknown-unknown
+sh build-web.sh
+node tests/web-core.mjs
+python3 -m http.server 8000 --directory build/web
+```
+
+访问 http://localhost:8000/。浏览器/PWA 回归可使用 Playwright 运行 `python tests/web-browser.py`（事先安装 Playwright 与其 Chromium，或通过 DAYDESK_CHROMIUM 指定已有 Chrome）。Pages workflow 自动构建并部署 main。桌面版本保持 v0.2.0，Web v0.3 为独立界面版本。
+
 ## 本地数据与备份
 
 | 系统 | 明文文件位置 |

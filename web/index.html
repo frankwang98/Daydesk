@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#142235">
+<meta name="description" content="Daydesk · 本地优先的个人工作台">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; worker-src 'self'">
+<title>Daydesk · 把今天做好</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="./app.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./" aria-label="Daydesk 首页"><img src="./icon.svg" alt="" width="42" height="42"><span>Daydesk<small>把今天做好</small></span></a>
+  <div class="top-meta"><span class="version">WEB · 0.3</span><span id="offline" class="pill"><span class="dot"></span>本地工作台</span></div>
+</header>
+<main>
+  <section class="overview">
+    <div><p class="eyebrow">DAILY WORKSPACE</p><h1>专注今天<span class="accent">.</span></h1><p id="today-date" class="muted">正在加载日期...</p></div>
+    <div class="metrics" id="metrics" aria-live="polite"><span>准备工作台…</span></div>
+  </section>
+  <div id="status" class="status" role="status" aria-live="polite">正在加载 Rust 核心…</div>
+  <div id="fatal" class="fatal" hidden><p id="fatal-text"></p><button id="export-raw" type="button" hidden>下载原始记录</button><button id="retry" type="button">重新加载</button></div>
+  <section id="workspace" class="grid" hidden>
+    <article class="panel">
+      <div class="panel-head"><div><p class="eyebrow">TASKS</p><h2>待办事项</h2></div><button id="undo" class="subtle" type="button" disabled>撤销删除</button></div>
+      <nav id="tabs" class="tabs" aria-label="任务分类">
+        <button type="button" data-view="0" aria-pressed="true">今天</button><button type="button" data-view="1" aria-pressed="false">本周</button><button type="button" data-view="2" aria-pressed="false">以后</button><button type="button" data-view="3" aria-pressed="false">已完成</button>
+      </nav>
+      <form id="add-form" class="add-form"><label class="sr-only" for="task-input">新增任务</label><input id="task-input" type="text" required maxlength="500" autocomplete="off" placeholder="下一件要做的事…"><button type="submit" class="primary">＋ 添加</button></form>
+      <ul id="task-list" class="tasks" aria-label="任务列表"></ul>
+      <p id="empty" class="empty">还没有任务，先写下一件重要的事。</p>
+      <p class="hint">每天最多三项重点任务。没完成的今日任务，第二天继续。</p>
+    </article>
+    <article class="panel journal">
+      <div class="panel-head"><div><p class="eyebrow">WORK LOG</p><h2>每日工作记录</h2></div><span class="pill" id="save-state">已保存</span></div>
+      <div class="date-controls"><button type="button" id="previous-day" aria-label="前一天">‹</button><label for="day-input" class="sr-only">记录日期</label><input id="day-input" type="date"><button type="button" id="next-day" aria-label="后一天">›</button><button type="button" id="today-button">今天</button></div>
+      <label for="note" class="sr-only">工作记录</label>
+      <textarea id="note" placeholder="今天做了什么？&#10;遇到了什么问题？&#10;下一步是什么？"></textarea>
+      <div class="report-actions"><button id="copy-report" class="primary" type="button">复制 Markdown 总结</button><button id="download-report" type="button">下载 .md</button></div>
+      <p class="hint">记录按日期自动保存。可以复制总结到 Obsidian 或日报。</p>
+    </article>
+    <article class="panel backup">
+      <div><p class="eyebrow">YOUR DATA</p><h2>本地数据与备份</h2><p class="hint">不登录、不上传。数据保存在当前浏览器，桌面版不会自动同步；清理网站数据可能丢失记录，请定期导出。不要将公司敏感信息写入公开托管的网页应用。</p></div>
+      <div class="backup-actions"><button type="button" id="export">导出备份</button><button type="button" id="import">导入备份</button><button type="button" id="restore" title="恢复上一次修改前的数据">恢复上一版本</button><input id="import-file" type="file" accept=".txt,.bak,text/plain" hidden></div>
+    </article>
+  </section>
+  <footer><span>Rust · WebAssembly · Local-first</span><span>手机可通过浏览器菜单添加到主屏幕</span><a href="https://github.com/frankwang98/Daydesk" target="_blank" rel="noopener">GitHub / 桌面版</a></footer>
+</main>
+<dialog id="edit-dialog"><form method="dialog"><h2>编辑任务</h2><label for="edit-input" class="sr-only">任务内容</label><input id="edit-input" maxlength="500" required autocomplete="off"><div class="dialog-actions"><button type="submit" value="cancel" formnovalidate>取消</button><button type="submit" value="save" class="primary">保存</button></div></form></dialog>
+<noscript>Daydesk 需要浏览器启用 JavaScript 和 WebAssembly。</noscript>
+</body>
+</html>
