@@ -27,6 +27,16 @@ Windows、Linux、macOS 使用原生界面，共用零第三方 crate 的 Rust �
 - **如果主文件无法读取**，应用不会把它清空重写。关闭程序，另存所有文件后，可以把验证可读的 previous.bak 或 manual.bak 复制到 board.txt 再打开。
 - 手动跨设备迁移：请先关闭两端应用并备份目标数据，再复制 board.txt（UTF-8、LF）。没有自动合并或云同步。不要在程序运行时通过文件同步工具修改数据。数据为明文，请妥善保管。
 
+## Ubuntu 安装
+
+从 [Actions](https://github.com/frankwang98/Daydesk/actions) 下载通过构建的 `Daydesk-Linux` artifact，解压后获得 `daydesk_0.2.0_amd64.deb`。适用于 Ubuntu 24.04 x86_64；其他发行版需检查运行库兼容性。
+
+```sh
+sudo apt install ./daydesk_0.2.0_amd64.deb
+```
+
+安装后从应用菜单搜索 Daydesk，或在终端运行 `daydesk`。更新时直接安装新版本；卸载 `sudo apt remove daydesk` 不会删除用户目录中的任务和记录。仍提供 `.tar.gz` 便携构建包。
+
 ## 本机构建
 
 Rust stable（需支持标准库文件锁，即 Rust 1.89 或更新版本）及对应平台工具链。
@@ -58,6 +68,10 @@ build\Daydesk.exe
 sudo apt-get install build-essential pkg-config libgtk-3-dev
 sh build-linux.sh
 ./build/Daydesk
+
+# 可选：生成适用于当前构建环境的 DEB 安装包
+sudo apt-get install dpkg-dev
+sh package-linux.sh
 ```
 
 ## 开发
@@ -65,7 +79,7 @@ sh build-linux.sh
 - `src/lib.rs`：业务模型、重点任务约束、日期、任务筛选、工作总结、版本迁移、原子写入、恢复与文件锁。三平台共享一份实现。
 - `Desk.h`：稳定 C ABI，UI 主线程串行调用并立即复制 UTF-8 返回值。
 - `Daydesk.swift`、`native/windows.c`、`native/linux.c`：原生界面、剪贴板、系统日期与交互。
-- `.github/workflows/desktop.yml`：macOS、Linux、Windows 构建及核心回归。
+- `.github/workflows/desktop.yml`：Linux、Windows 自动构建及核心回归；Linux 生成 DEB 并安装后进行启动检查。macOS 保留原生源码与本机构建脚本，暂不在自动 CI 中运行。
 
 ```sh
 cargo test --locked --offline

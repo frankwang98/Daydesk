@@ -1,5 +1,10 @@
 name: Desktop
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+    tags: ['*']
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -7,22 +12,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-24.04, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - run: rustup show
-      - if: runner.os == 'macOS'
-        run: |
-          sh build.sh
-          ditto -c -k --keepParent build/Daydesk.app build/Daydesk-macOS.zip
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev pkg-config xvfb
+          sudo apt-get install -y libgtk-3-dev pkg-config xvfb dpkg-dev desktop-file-utils
           sh build-linux.sh
-          xvfb-run -a timeout 4 build/Daydesk || test $? -eq 124
+          sh package-linux.sh
+          desktop-file-validate packaging/linux/daydesk.desktop
           tar czf build/Daydesk-Linux.tar.gz -C build Daydesk
+          sudo apt-get install -y ./build/daydesk_*.deb
+          dpkg-query -W daydesk
+          test -x /usr/bin/daydesk
+          test -f /usr/share/applications/daydesk.desktop
+          test -f /usr/share/icons/hicolor/scalable/apps/daydesk.svg
+          XDG_DATA_HOME="$(mktemp -d)" xvfb-run -a timeout 4 /usr/bin/daydesk || test $? -eq 124
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
       - if: runner.os == 'Windows'
@@ -33,6 +41,6 @@ jobs:
           name: Daydesk-${{ runner.os }}
           if-no-files-found: error
           path: |
-            build/Daydesk-macOS.zip
+            build/daydesk_*.deb
             build/Daydesk-Linux.tar.gz
             build/Daydesk.exe
