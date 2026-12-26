@@ -1,10 +1,19 @@
 # Daydesk
 
-Windows、Linux 和 macOS 的本地个人工作台。Rust 核心不依赖第三方 crate，三个桌面前端分别使用 Win32、GTK 3 和 SwiftUI。
+**把今天做好。** 一个面向日常工作、无账号、无云服务的本地个人工作台。
+Windows、Linux、macOS 使用原生界面，共用零第三方 crate 的 Rust 核心。
 
-输入待办后按回车添加。macOS 和 Linux 点击复选框切换状态，Windows 双击列表项或使用「完成 / 恢复」。删除无法撤销。随手记每次修改都会写入整个文件，适合短笔记。
+## v0.2 · 每日工作闭环
 
-## 数据和迁移
+- **早上**：在「今天」直接输入任务，回车添加。给最重要的任务打星（最多三项），其余安排到「本周」或「以后」。这些分类由你调整，不强制设置截止时间。
+- **白天**：勾选完成；可编辑任务、移动分类、删除及撤销最近一次删除。未完成的今日任务不需要重新录入，隔天继续保留。
+- **下班**：在按日期保存的工作记录里记录进展、问题、解决方法和下一步。点击「复制工作总结」得到 Markdown（所选日期完成的任务、今日待继续事项及当日记录），直接用于日报或自行修改。
+- **复盘**：「已完成」显示历史完成日期；工作记录支持前后日期切换及回到今天。旧版本的已完成任务日期未知，以「旧记录」保留，不冒充当日完成。
+- **数据**：任务与记录均保存在本机；手动备份 / 恢复，一次删除可跨重启撤销。无需联网，三平台通用数据格式。
+
+工作记录适合短文本，不是富文本编辑器。没有自动同步、AI 处理、邮箱或服务器；不要把公司涉密数据复制到外部服务。
+
+## 本地数据与备份
 
 | 系统 | 明文文件位置 |
 | --- | --- |
@@ -12,15 +21,20 @@ Windows、Linux 和 macOS 的本地个人工作台。Rust 核心不依赖第三�
 | Windows | `%LOCALAPPDATA%\Daydesk\board.txt` |
 | Linux | `$XDG_DATA_HOME/Daydesk/board.txt`，默认 `~/.local/share/Daydesk/board.txt` |
 
-沿用 Daydesk/1 格式。请关闭两端应用，备份目标端文件后直接复制原文件，保留 UTF-8 和 LF 换行。没有自动合并或云同步。避免多个实例同时编辑同一个文件。
+- v0.2 自动读取 Daydesk/1，迁移为 Daydesk/2。旧待办与完成状态保留，原随手记转成首次打开当天的记录，旧文件原样备份为 `board.txt.v1.bak`；新格式不可由 v0.1 直接读取。
+- 每次实际修改前会保存前一版本为 `board.txt.previous.bak`，再写入临时文件并同步后替换主文件。保存失败不会提交内存状态。使用 OS 文件锁防止同一数据目录同时被多个实例写入。
+- 「备份」创建 `board.txt.manual.bak`；「恢复」明确确认后使用这份手动备份，并保留恢复前的主文件为 previous.bak。手动备份会覆盖之前的手动备份。
+- **如果主文件无法读取**，应用不会把它清空重写。关闭程序，另存所有文件后，可以把验证可读的 previous.bak 或 manual.bak 复制到 board.txt 再打开。
+- 手动跨设备迁移：请先关闭两端应用并备份目标数据，再复制 board.txt（UTF-8、LF）。没有自动合并或云同步。不要在程序运行时通过文件同步工具修改数据。数据为明文，请妥善保管。
 
 ## 本机构建
 
-在项目根目录执行。各平台都需要 Rust stable 和对应的本机工具链。脚本先运行 Rust 测试再编译 Release 版本。
+Rust stable（需支持标准库文件锁，即 Rust 1.89 或更新版本）及对应平台工具链。
+脚本运行 Rust 测试并编译 Release 版本，不依赖在线 crate 下载。
 
 ### macOS
 
-使用 macOS 14+ 和 Xcode 16 或更新版本。本机签名，未公证。
+macOS 14+、Xcode 16 或更新版本。本机签名，未公证。
 
 ```sh
 sh build.sh
@@ -29,7 +43,7 @@ open build/Daydesk.app
 
 ### Windows
 
-Windows 10/11 x64，安装 Visual Studio 2022 的 C++ 桌面开发工具、Windows SDK 和 Rust MSVC 工具链。在 x64 Native Tools Command Prompt 中运行：
+Windows 10/11 x64，Visual Studio 2022 C++ 桌面工具、Windows SDK 和 Rust MSVC 工具链。在 x64 Native Tools Command Prompt：
 
 ```bat
 build-windows.cmd
@@ -38,7 +52,7 @@ build\Daydesk.exe
 
 ### Linux
 
-使用 GTK 3 桌面运行库及中文字体。在 Debian 12 或 Ubuntu 24.04 上构建：
+在 Debian 12 / Ubuntu 24.04 安装 GTK 3 桌面运行库、开发包及中文字体后构建：
 
 ```sh
 sudo apt-get install build-essential pkg-config libgtk-3-dev
@@ -46,10 +60,15 @@ sh build-linux.sh
 ./build/Daydesk
 ```
 
-本次交叉编译的 Linux x86_64 包动态链接 GTK 3 和 glibc（需 2.34 或以上）。解压后运行 `./Daydesk-linux-x86_64`。
-
 ## 开发
 
-`src/lib.rs` 处理数据和文件写入。`Desk.h` 定义 C 接口，调用者在 UI 主线程串行调用并立即复制返回值。`Daydesk.swift`、`native/windows.c` 和 `native/linux.c` 负责界面。增加操作时应同步检查 Swift Action 和 DeskAction 的编号。
+- `src/lib.rs`：业务模型、重点任务约束、日期、任务筛选、工作总结、版本迁移、原子写入、恢复与文件锁。三平台共享一份实现。
+- `Desk.h`：稳定 C ABI，UI 主线程串行调用并立即复制 UTF-8 返回值。
+- `Daydesk.swift`、`native/windows.c`、`native/linux.c`：原生界面、剪贴板、系统日期与交互。
+- `.github/workflows/desktop.yml`：macOS、Linux、Windows 构建及核心回归。
 
-`.github/workflows/desktop.yml` 用于以本目录为仓库根目录的 GitHub Actions 三平台构建。可用 `cargo test --offline` 单独检查核心。
+```sh
+cargo test --locked --offline
+```
+
+核心回归覆盖 v0.1 数据迁移、重点上限、编辑/分类/撤销、隔天续办、历史日志、Markdown 总结、多实例保护、备份恢复、文件损坏和保存故障。
