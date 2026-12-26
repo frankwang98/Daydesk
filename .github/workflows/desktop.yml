@@ -44,3 +44,76 @@ jobs:
             build/daydesk_*.deb
             build/Daydesk-Linux.tar.gz
             build/Daydesk.exe
+
+  release:
+    name: Publish versioned Release
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: daydesk-publish-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Daydesk-*
+          path: artifacts
+      - name: Publish new Cargo version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Only stable Cargo versions are published automatically."
+            exit 0
+          fi
+          tag="v$version"
+          # Never overwrite a published version or automatically edit a draft.
+          if existing=$(gh release view "$tag" --json isDraft 2>/dev/null); then
+            if [[ "$(jq -r '.isDraft' <<< "$existing")" == true ]]; then
+              echo "Release $tag is a draft; inspect it before publishing." >&2
+              exit 1
+            fi
+            echo "Release $tag already exists; preserving its assets."
+            exit 0
+          fi
+          # Avoid releasing a superseded main build or reusing a tag on a different commit.
+          current_main=$(git ls-remote origin refs/heads/main | awk '{print $1}')
+          test -n "$current_main"
+          if [[ "$current_main" != "$GITHUB_SHA" ]]; then
+            echo "A newer main commit exists; it will handle publication."
+            exit 0
+          fi
+          tagged=$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")
+          if [[ -n "$tagged" ]]; then
+            tagged_sha=$(awk '{value=$1} END {print value}' <<< "$tagged")
+            if [[ "$tagged_sha" != "$GITHUB_SHA" ]]; then
+              echo "Existing tag $tag points to a different commit." >&2
+              exit 1
+            fi
+          fi
+          mkdir release
+          deb="daydesk_${version}_amd64.deb"
+          linux="Daydesk-${tag}-Linux-x86_64.tar.gz"
+          windows="Daydesk-${tag}-Windows-x64.zip"
+          cp "artifacts/Daydesk-Linux/$deb" "release/$deb"
+          cp artifacts/Daydesk-Linux/Daydesk-Linux.tar.gz "release/$linux"
+          zip -j "release/$windows" artifacts/Daydesk-Windows/Daydesk.exe
+          (
+            cd release
+            sha256sum "$deb" "$linux" "$windows" > SHA256SUMS
+            sha256sum --check SHA256SUMS
+          )
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Daydesk $tag" \
+            --generate-notes \
+            --notes "Ubuntu 24.04 x86_64: download the DEB and run \`sudo apt install ./${deb}\`. Windows x64: extract the ZIP and run Daydesk.exe. macOS remains available for local builds, but is not part of automated releases." \
+            "release/$deb" "release/$linux" "release/$windows" release/SHA256SUMS

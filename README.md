@@ -29,13 +29,13 @@ Windows、Linux、macOS 使用原生界面，共用零第三方 crate 的 Rust �
 
 ## Ubuntu 安装
 
-从 [Actions](https://github.com/frankwang98/Daydesk/actions) 下载通过构建的 `Daydesk-Linux` artifact，解压后获得 `daydesk_0.2.0_amd64.deb`。适用于 Ubuntu 24.04 x86_64；其他发行版需检查运行库兼容性。
+从 [Releases](https://github.com/frankwang98/Daydesk/releases/latest) 直接下载 `daydesk_0.2.0_amd64.deb`（无需解压）。适用于 Ubuntu 24.04 x86_64；其他发行版需检查运行库兼容性。
 
 ```sh
 sudo apt install ./daydesk_0.2.0_amd64.deb
 ```
 
-安装后从应用菜单搜索 Daydesk，或在终端运行 `daydesk`。更新时直接安装新版本；卸载 `sudo apt remove daydesk` 不会删除用户目录中的任务和记录。仍提供 `.tar.gz` 便携构建包。
+安装后从应用菜单搜索 Daydesk，或在终端运行 `daydesk`。更新时直接安装新版本；卸载 `sudo apt remove daydesk` 不会删除用户目录中的任务和记录。仍提供 `.tar.gz` 便携构建包。Windows 用户从同一 Release 下载 ZIP 解压运行。
 
 ## 本机构建
 
@@ -80,6 +80,7 @@ sh package-linux.sh
 - `Desk.h`：稳定 C ABI，UI 主线程串行调用并立即复制 UTF-8 返回值。
 - `Daydesk.swift`、`native/windows.c`、`native/linux.c`：原生界面、剪贴板、系统日期与交互。
 - `.github/workflows/desktop.yml`：Linux、Windows 自动构建及核心回归；Linux 生成 DEB 并安装后进行启动检查。macOS 保留原生源码与本机构建脚本，暂不在自动 CI 中运行。
+- `main` 的 Windows 和 Linux CI 全部通过后，自动根据 `Cargo.toml` 的稳定版本发布新的 GitHub Release，包含 DEB、Linux 便携包、Windows ZIP 和 SHA256SUMS。已发布的版本不会被覆盖；下一次发布请同步更新 Cargo 版本及锁文件。PR 不发布任何版本。
 
 ```sh
 cargo test --locked --offline
