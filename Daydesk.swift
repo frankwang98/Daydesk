@@ -14,16 +14,100 @@ struct TaskRow {
     let scope: Int
 }
 
+
+// Normal window close and Cmd-Q are separate AppKit lifecycle paths.
+// Keep the SwiftUI window's existing delegate behavior via forwarding.
+@MainActor
+final class DaydeskAppDelegate: NSObject, NSApplicationDelegate {
+    var canClose: (() -> Bool)?
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        (canClose?() ?? true) ? .terminateNow : .terminateCancel
+    }
+}
+
+final class CloseProbeView: NSView {
+    var attached: ((NSWindow) -> Void)?
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window { attached?(window) }
+    }
+}
+
+struct WindowCloseGuard: NSViewRepresentable {
+    let canClose: () -> Bool
+
+    final class Coordinator: NSObject, NSWindowDelegate {
+        var canClose: () -> Bool
+        weak var window: NSWindow?
+        // Objective-C's delegate capability discovery and forwarding are
+        // nonisolated NSObject overrides; access is on AppKit's main thread.
+        nonisolated(unsafe) weak var previous: NSWindowDelegate?
+
+        init(canClose: @escaping () -> Bool) { self.canClose = canClose }
+
+        func install(on newWindow: NSWindow) {
+            if window !== newWindow { uninstall() }
+            window = newWindow
+            if newWindow.delegate !== self {
+                previous = newWindow.delegate
+                newWindow.delegate = self
+            }
+        }
+
+        func uninstall() {
+            if let window, window.delegate === self { window.delegate = previous }
+            window = nil
+            previous = nil
+        }
+
+        func windowShouldClose(_ sender: NSWindow) -> Bool {
+            guard canClose() else { return false }
+            return previous?.windowShouldClose?(sender) ?? true
+        }
+
+        override nonisolated func responds(to selector: Selector!) -> Bool {
+            super.responds(to: selector) || (previous?.responds(to: selector) ?? false)
+        }
+
+        override nonisolated func forwardingTarget(for selector: Selector!) -> Any? {
+            if let previous, previous.responds(to: selector) { return previous }
+            return super.forwardingTarget(for: selector)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(canClose: canClose) }
+
+    func makeNSView(context: Context) -> CloseProbeView {
+        let view = CloseProbeView()
+        let coordinator = context.coordinator
+        view.attached = { [weak coordinator] window in coordinator?.install(on: window) }
+        return view
+    }
+
+    func updateNSView(_ nsView: CloseProbeView, context: Context) {
+        context.coordinator.canClose = canClose
+        if let window = nsView.window { context.coordinator.install(on: window) }
+    }
+
+    static func dismantleNSView(_ nsView: CloseProbeView, coordinator: Coordinator) {
+        coordinator.uninstall()
+        nsView.attached = nil
+    }
+}
+
 @main
 struct Daydesk: App {
+    @NSApplicationDelegateAdaptor(DaydeskAppDelegate.self) private var appDelegate
     var body: some Scene {
-        Window("Daydesk", id: "desk") { Dashboard() }
+        Window("Daydesk", id: "desk") { Dashboard(appDelegate: appDelegate) }
             .defaultSize(width: 940, height: 610)
             .windowStyle(.hiddenTitleBar)
     }
 }
 
 struct Dashboard: View {
+    let appDelegate: DaydeskAppDelegate
     @State private var tasks: [TaskRow] = []
     @State private var draft = ""
     @State private var note = ""
@@ -87,6 +171,25 @@ struct Dashboard: View {
         saved = note
         notice = "已自动保存"
         return true
+    }
+
+    // Retrying at both close entry points prevents a failed automatic save
+    // from silently losing the draft. Choosing "continue editing" cancels close.
+    private func confirmClose() -> Bool {
+        guard ready, note != saved else { return true }
+        let reply = String(cString: desk(Action.saveNote.rawValue, 0, note))
+        if reply.first == "=" {
+            saved = note
+            notice = "已自动保存"
+            return true
+        }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "工作记录尚未保存"
+        alert.informativeText = String(reply.dropFirst()) + "\n继续编辑以重试保存，或明确放弃未保存的修改。"
+        alert.addButton(withTitle: "继续编辑")
+        alert.addButton(withTitle: "放弃并退出")
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     private func load() {
@@ -269,9 +372,18 @@ struct Dashboard: View {
                     .background(accent.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
             }
         }.padding(22).frame(minWidth: 740, minHeight: 420)
-            .disabled(!ready).tint(accent).onAppear(perform: load)
+            .disabled(!ready).tint(accent)
+            .background(WindowCloseGuard(canClose: confirmClose))
+            .onAppear {
+                appDelegate.canClose = confirmClose
+                load()
+            }
             .onReceive(ticker) { _ in checkDate() }
-            .onDisappear { _ = saveNote(); _ = call(.close); ready = false }
+            .onDisappear {
+                // Normal close has already passed the guard (or loaded no data).
+                if ready { _ = call(.close); ready = false }
+                appDelegate.canClose = nil
+            }
             .alert("Daydesk", isPresented: Binding(get: { !error.isEmpty }, set: { if !$0 { error = "" } })) {
                 Button("知道了") {}
             } message: { Text(error) }
