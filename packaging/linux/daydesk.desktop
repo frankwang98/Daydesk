@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Daydesk
+Comment=Local tasks and work notes
+Comment[zh_CN]=本地任务与工作记录
+Exec=daydesk
+Icon=daydesk
+Terminal=false
+Categories=Office;
+StartupNotify=true
